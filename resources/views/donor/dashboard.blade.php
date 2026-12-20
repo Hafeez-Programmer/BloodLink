@@ -56,10 +56,15 @@
             </div>
         </div>
 
-        <label class="relative inline-flex cursor-pointer items-center">
-            <input id="availability-toggle" type="checkbox" class="peer sr-only" @checked($donor?->is_available ?? true)>
-            <div class="peer h-7 w-13 rounded-full bg-slate-200 after:absolute after:left-0.5 after:top-0.5 after:h-6 after:w-6 after:rounded-full after:bg-white after:shadow-sm after:transition-all peer-checked:bg-emerald-500 peer-checked:after:translate-x-6 peer-focus:ring-2 peer-focus:ring-emerald-300"></div>
-        </label>
+        <form action="{{ route('donor.availability') }}" method="POST">
+            @csrf
+            <input type="hidden" name="is_available" value="0">
+            <label class="relative inline-flex cursor-pointer items-center">
+                <input id="availability-toggle" name="is_available" value="1" type="checkbox" class="peer sr-only"
+                    onchange="this.form.submit()" @checked($donor?->is_available ?? true)>
+                <div class="peer h-7 w-13 rounded-full bg-slate-200 after:absolute after:left-0.5 after:top-0.5 after:h-6 after:w-6 after:rounded-full after:bg-white after:shadow-sm after:transition-all peer-checked:bg-emerald-500 peer-checked:after:translate-x-6 peer-focus:ring-2 peer-focus:ring-emerald-300"></div>
+            </label>
+        </form>
     </div>
 
     <!-- Urgent Requests Near You -->

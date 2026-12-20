@@ -51,12 +51,14 @@ class Donor extends Model
         return $this->hasMany(Badge::class);
     }
 
-    public function isEligible(int $cooldownDays = 90): bool
+    public function isEligible(?int $cooldownDays = null): bool
     {
+        $days = $cooldownDays ?? (int) config('bloodlink.eligibility_cooldown_days', 90);
+
         if ($this->last_donation_date === null) {
             return true;
         }
 
-        return $this->last_donation_date->addDays($cooldownDays)->isPast();
+        return $this->last_donation_date->copy()->addDays($days)->isPast();
     }
 }

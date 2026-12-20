@@ -2,18 +2,23 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\DispatchEmergencyRequestAlerts;
 use App\Models\BloodBank;
 use App\Models\BloodRequest;
 use App\Models\Donor;
 use App\Models\Inventory;
 use App\Models\RequestResponse;
 use App\Models\User;
+use App\Notifications\DonorAcceptedRequestNotification;
+use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class FrontendController extends Controller
 {
+    use AuthorizesRequests;
+
     public function home(): View
     {
         $stats = [
@@ -30,23 +35,15 @@ class FrontendController extends Controller
         return view('welcome', compact('stats', 'urgentRequests'));
     }
 
-    public function login(): View
+    public function donorDashboard(Request $request): View
     {
-        return view('auth.login');
-    }
-
-    public function register(): View
-    {
-        return view('auth.register');
-    }
-
-    public function donorDashboard(): View
-    {
-        $donor = Donor::with(['user', 'donations', 'badges'])->first();
+        $user = $request->user();
+        $donor = $user->donor()->with(['user', 'donations', 'badges'])->first();
         $totalDonations = $donor?->donations->count() ?? 0;
         $badgesCount = $donor?->badges->count() ?? 0;
 
         $urgentRequests = BloodRequest::where('status', 'open')
+            ->when($donor, fn ($q) => $q->orderByRaw('CASE WHEN blood_group = ? THEN 0 ELSE 1 END', [$donor->blood_group]))
             ->latest()
             ->take(6)
             ->get();
@@ -54,9 +51,27 @@ class FrontendController extends Controller
         return view('donor.dashboard', compact('donor', 'totalDonations', 'badgesCount', 'urgentRequests'));
     }
 
-    public function donorHistory(): View
+    public function toggleAvailability(Request $request): RedirectResponse
     {
-        $donor = Donor::with(['user', 'donations' => fn ($q) => $q->latest('donation_date'), 'badges'])->first();
+        $donor = $request->user()->donor;
+        abort_unless($donor, 404);
+        $this->authorize('update', $donor);
+
+        $donor->update([
+            'is_available' => $request->boolean('is_available'),
+        ]);
+
+        return back()->with('success', $donor->is_available
+            ? 'You are now marked as available to donate.'
+            : 'Availability paused. You will not receive emergency alerts.');
+    }
+
+    public function donorHistory(Request $request): View
+    {
+        $donor = $request->user()->donor()
+            ->with(['user', 'donations' => fn ($q) => $q->latest('donation_date'), 'badges'])
+            ->first();
+
         $donations = $donor?->donations ?? collect();
         $earnedBadges = $donor?->badges ?? collect();
 
@@ -77,11 +92,15 @@ class FrontendController extends Controller
 
     public function requestsCreate(): View
     {
+        $this->authorize('create', BloodRequest::class);
+
         return view('requests.create');
     }
 
     public function requestsStore(Request $request): RedirectResponse
     {
+        $this->authorize('create', BloodRequest::class);
+
         $validated = $request->validate([
             'patient_name' => ['required', 'string', 'max:255'],
             'hospital' => ['required', 'string', 'max:255'],
@@ -92,17 +111,17 @@ class FrontendController extends Controller
             'needed_by' => ['nullable', 'date'],
         ]);
 
-        $requester = User::where('role', 'recipient')->first() ?? User::first();
-
         $bloodRequest = BloodRequest::create([
             ...$validated,
-            'requester_id' => $requester->id,
+            'requester_id' => $request->user()->id,
             'status' => 'open',
         ]);
 
+        DispatchEmergencyRequestAlerts::dispatch($bloodRequest);
+
         return redirect()
             ->route('requests.show', $bloodRequest)
-            ->with('success', 'Emergency request created! Matching eligible donors nearby have been alerted.');
+            ->with('success', 'Emergency request created! Queued email alerts are being dispatched to matching eligible donors nearby.');
     }
 
     public function requestsShow(BloodRequest $bloodRequest): View
@@ -114,21 +133,27 @@ class FrontendController extends Controller
 
     public function requestsRespond(Request $request, BloodRequest $bloodRequest): RedirectResponse
     {
+        $this->authorize('respond', $bloodRequest);
+
         $validated = $request->validate([
             'status' => ['required', 'in:accepted,declined'],
         ]);
 
-        $donor = Donor::first();
+        $donor = $request->user()->donor;
+        abort_unless($donor, 403, 'Donor profile required to respond.');
 
-        if ($donor) {
-            RequestResponse::updateOrCreate(
-                ['request_id' => $bloodRequest->id, 'donor_id' => $donor->id],
-                ['status' => $validated['status'], 'responded_at' => now()]
-            );
+        RequestResponse::updateOrCreate(
+            ['request_id' => $bloodRequest->id, 'donor_id' => $donor->id],
+            ['status' => $validated['status'], 'responded_at' => now()]
+        );
+
+        if ($validated['status'] === 'accepted' && $bloodRequest->requester) {
+            $donor->loadMissing('user');
+            $bloodRequest->requester->notify(new DonorAcceptedRequestNotification($bloodRequest, $donor));
         }
 
         $message = $validated['status'] === 'accepted'
-            ? 'Thank you! Your response has been recorded and your contact details are now shared with the recipient.'
+            ? 'Thank you! Your response has been recorded and the recipient has been notified by email.'
             : 'Response recorded as not available.';
 
         return back()->with('success', $message);
@@ -155,16 +180,50 @@ class FrontendController extends Controller
         return view('blood-banks.index', compact('bloodBanks'));
     }
 
-    public function profileEdit(): View
+    public function profileEdit(Request $request): View
     {
-        $donor = Donor::with('user')->first();
+        $user = $request->user();
+        $donor = $user->donor()->with('user')->first();
 
-        return view('profile.edit', compact('donor'));
+        return view('profile.edit', compact('user', 'donor'));
     }
 
-    public function bloodBankInventory(): View
+    public function profileUpdate(Request $request): RedirectResponse
     {
-        $bloodBank = BloodBank::with('inventory')->first();
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'full_name' => ['required', 'string', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:20'],
+            'city' => ['nullable', 'string', 'max:100'],
+            'blood_group' => ['nullable', 'in:A+,A-,B+,B-,O+,O-,AB+,AB-'],
+            'contact_visibility' => ['nullable', 'in:accepted_only,public,hidden'],
+        ]);
+
+        $user->update([
+            'full_name' => $validated['full_name'],
+            'phone' => $validated['phone'] ?? $user->phone,
+            'city' => $validated['city'] ?? $user->city,
+        ]);
+
+        if ($user->donor) {
+            $this->authorize('update', $user->donor);
+            $user->donor->update([
+                'blood_group' => $validated['blood_group'] ?? $user->donor->blood_group,
+                'contact_visibility' => $validated['contact_visibility'] ?? $user->donor->contact_visibility,
+            ]);
+        }
+
+        return back()->with('success', 'Profile settings updated.');
+    }
+
+    public function bloodBankInventory(Request $request): View
+    {
+        $user = $request->user();
+        $bloodBank = $user->isAdmin()
+            ? BloodBank::with('inventory')->first()
+            : $user->bloodBank()->with('inventory')->first();
+
         $inventory = $bloodBank?->inventory?->sortBy('blood_group') ?? collect();
 
         return view('blood-bank.inventory', compact('bloodBank', 'inventory'));
@@ -177,14 +236,16 @@ class FrontendController extends Controller
             'units_available' => ['required', 'integer', 'min:0', 'max:500'],
         ]);
 
-        $bloodBank = BloodBank::first();
+        $user = $request->user();
+        $bloodBank = $user->isAdmin() ? BloodBank::first() : $user->bloodBank;
+        abort_unless($bloodBank, 404, 'Blood bank profile not found.');
 
-        if ($bloodBank) {
-            Inventory::updateOrCreate(
-                ['blood_bank_id' => $bloodBank->id, 'blood_group' => $validated['blood_group']],
-                ['units_available' => $validated['units_available']]
-            );
-        }
+        $this->authorize('manageInventory', $bloodBank);
+
+        Inventory::updateOrCreate(
+            ['blood_bank_id' => $bloodBank->id, 'blood_group' => $validated['blood_group']],
+            ['units_available' => $validated['units_available']]
+        );
 
         return back()->with('success', "Updated {$validated['blood_group']} stock to {$validated['units_available']} units.");
     }
@@ -202,23 +263,28 @@ class FrontendController extends Controller
             'message' => ['required', 'string', 'max:1000'],
         ]);
 
-        $bloodBank = BloodBank::first();
-        $requester = $bloodBank?->user ?? User::first();
+        $user = $request->user();
+        $bloodBank = $user->isAdmin() ? BloodBank::first() : $user->bloodBank;
+        abort_unless($bloodBank, 404, 'Blood bank profile not found.');
 
-        BloodRequest::create([
-            'requester_id' => $requester->id,
+        $this->authorize('manageInventory', $bloodBank);
+
+        $bloodRequest = BloodRequest::create([
+            'requester_id' => $user->id,
             'patient_name' => 'Blood Bank Shortage Alert',
             'blood_group' => $validated['blood_group'],
             'units_needed' => $validated['units_needed'],
-            'hospital' => $bloodBank?->name ?? 'City Blood Bank',
-            'city' => $bloodBank?->city ?? 'Karachi',
+            'hospital' => $bloodBank->name,
+            'city' => $bloodBank->city,
             'urgency' => 'critical',
             'status' => 'open',
         ]);
 
+        DispatchEmergencyRequestAlerts::dispatch($bloodRequest);
+
         return redirect()
             ->route('blood-bank.inventory')
-            ->with('success', "Shortage alert for {$validated['blood_group']} published to nearby donors.");
+            ->with('success', "Shortage alert for {$validated['blood_group']} published and queued for nearby donors.");
     }
 
     public function adminOverview(): View
@@ -244,6 +310,8 @@ class FrontendController extends Controller
 
     public function adminBloodBankToggle(BloodBank $bloodBank): RedirectResponse
     {
+        $this->authorize('verify', BloodBank::class);
+
         $bloodBank->update(['is_verified' => ! $bloodBank->is_verified]);
 
         $status = $bloodBank->is_verified ? 'verified' : 'suspended';
@@ -260,6 +328,7 @@ class FrontendController extends Controller
 
     public function adminRequestDestroy(BloodRequest $bloodRequest): RedirectResponse
     {
+        $this->authorize('delete', $bloodRequest);
         $bloodRequest->delete();
 
         return back()->with('success', 'Emergency request removed.');
