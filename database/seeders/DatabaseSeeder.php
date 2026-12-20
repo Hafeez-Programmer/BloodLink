@@ -24,17 +24,19 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        // 1. Fixed test accounts for each role (password: "password")
+        // 1. Fixed test accounts for each role
         User::factory()->admin()->create([
             'full_name' => 'Admin User',
             'email' => 'admin@bloodlink.test',
             'city' => 'Karachi',
+            'password' => 'admin@123',
         ]);
 
         $demoDonorUser = User::factory()->donor()->create([
             'full_name' => 'Ali Raza',
             'email' => 'donor@bloodlink.test',
             'city' => 'Karachi',
+            'password' => 'donor@123',
         ]);
         $demoDonor = Donor::factory()->eligible()->create([
             'user_id' => $demoDonorUser->id,
@@ -45,12 +47,14 @@ class DatabaseSeeder extends Seeder
             'full_name' => 'Sara Khan',
             'email' => 'recipient@bloodlink.test',
             'city' => 'Karachi',
+            'password' => 'recipient@123',
         ]);
 
         $demoBankUser = User::factory()->bloodBank()->create([
             'full_name' => 'City Blood Bank Admin',
             'email' => 'bank@bloodlink.test',
             'city' => 'Karachi',
+            'password' => 'bank@123',
         ]);
         $demoBank = BloodBank::factory()->create([
             'user_id' => $demoBankUser->id,

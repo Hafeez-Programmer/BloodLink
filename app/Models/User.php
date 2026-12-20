@@ -14,6 +14,11 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
 
+    public const ROLE_DONOR = 'donor';
+    public const ROLE_RECIPIENT = 'recipient';
+    public const ROLE_BLOOD_BANK = 'blood_bank';
+    public const ROLE_ADMIN = 'admin';
+
     /**
      * The attributes that are mass assignable.
      *
@@ -73,5 +78,40 @@ class User extends Authenticatable
     public function alertNotifications(): HasMany
     {
         return $this->hasMany(Notification::class);
+    }
+
+    public function hasRole(string|array $roles): bool
+    {
+        return in_array($this->role, (array) $roles, true);
+    }
+
+    public function isAdmin(): bool
+    {
+        return $this->role === self::ROLE_ADMIN;
+    }
+
+    public function isDonor(): bool
+    {
+        return $this->role === self::ROLE_DONOR;
+    }
+
+    public function isRecipient(): bool
+    {
+        return $this->role === self::ROLE_RECIPIENT;
+    }
+
+    public function isBloodBank(): bool
+    {
+        return $this->role === self::ROLE_BLOOD_BANK;
+    }
+
+    public function dashboardRoute(): string
+    {
+        return match ($this->role) {
+            self::ROLE_ADMIN => 'admin.overview',
+            self::ROLE_BLOOD_BANK => 'blood-bank.inventory',
+            self::ROLE_RECIPIENT => 'requests.index',
+            default => 'donor.dashboard',
+        };
     }
 }

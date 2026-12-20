@@ -89,6 +89,25 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
+    // Password show / hide toggle
+    document.querySelectorAll('[data-password-toggle]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const wrapper = btn.closest('[data-password-field]');
+            const input = wrapper?.querySelector('input');
+            const eyeOpen = btn.querySelector('[data-eye-open]');
+            const eyeClosed = btn.querySelector('[data-eye-closed]');
+
+            if (!input) return;
+
+            const isHidden = input.type === 'password';
+            input.type = isHidden ? 'text' : 'password';
+            btn.setAttribute('aria-pressed', isHidden ? 'true' : 'false');
+            btn.setAttribute('aria-label', isHidden ? 'Hide password' : 'Show password');
+            eyeOpen?.classList.toggle('hidden', isHidden);
+            eyeClosed?.classList.toggle('hidden', !isHidden);
+        });
+    });
+
     // Availability Toggle Switch visual feedback
     const availabilityToggle = document.getElementById('availability-toggle');
     const availabilityLabel = document.getElementById('availability-status-text');

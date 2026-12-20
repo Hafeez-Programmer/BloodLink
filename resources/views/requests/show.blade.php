@@ -55,26 +55,28 @@
                     </div>
                 </dl>
 
-                <!-- Action Buttons -->
-                <div class="mt-6 grid gap-3 sm:grid-cols-2">
-                    <form action="{{ route('requests.respond', $bloodRequest) }}" method="POST">
-                        @csrf
-                        <input type="hidden" name="status" value="accepted">
-                        <button type="submit"
-                            class="w-full rounded-xl bg-emerald-600 px-5 py-3.5 text-sm font-bold text-white shadow-sm shadow-emerald-600/25 hover:bg-emerald-700 transition">
-                            I Can Donate
-                        </button>
-                    </form>
+                <!-- Action Buttons (Donors only) -->
+                @if (auth()->user()?->isDonor() && $bloodRequest->status === 'open')
+                    <div class="mt-6 grid gap-3 sm:grid-cols-2">
+                        <form action="{{ route('requests.respond', $bloodRequest) }}" method="POST">
+                            @csrf
+                            <input type="hidden" name="status" value="accepted">
+                            <button type="submit"
+                                class="w-full rounded-xl bg-emerald-600 px-5 py-3.5 text-sm font-bold text-white shadow-sm shadow-emerald-600/25 hover:bg-emerald-700 transition">
+                                I Can Donate
+                            </button>
+                        </form>
 
-                    <form action="{{ route('requests.respond', $bloodRequest) }}" method="POST">
-                        @csrf
-                        <input type="hidden" name="status" value="declined">
-                        <button type="submit"
-                            class="w-full rounded-xl border border-slate-300 bg-white px-5 py-3.5 text-sm font-bold text-slate-700 hover:bg-slate-50 transition">
-                            Not Available
-                        </button>
-                    </form>
-                </div>
+                        <form action="{{ route('requests.respond', $bloodRequest) }}" method="POST">
+                            @csrf
+                            <input type="hidden" name="status" value="declined">
+                            <button type="submit"
+                                class="w-full rounded-xl border border-slate-300 bg-white px-5 py-3.5 text-sm font-bold text-slate-700 hover:bg-slate-50 transition">
+                                Not Available
+                            </button>
+                        </form>
+                    </div>
+                @endif
             </x-card>
         </div>
 

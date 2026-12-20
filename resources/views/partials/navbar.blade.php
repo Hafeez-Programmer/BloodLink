@@ -10,20 +10,33 @@
         </a>
 
         <nav class="hidden items-center gap-7 text-sm font-medium text-slate-600 md:flex">
-            <a href="{{ route('requests.index') }}" class="hover:text-brand-600 transition">Emergency Requests</a>
-            <a href="{{ route('donors.index') }}" class="hover:text-brand-600 transition">Find Donors</a>
-            <a href="{{ route('blood-banks.index') }}" class="hover:text-brand-600 transition">Blood Bank Stock</a>
-            <a href="{{ route('blood-bank.inventory') }}" class="hover:text-brand-600 transition">Blood Bank Portal</a>
-            <a href="{{ route('admin.overview') }}" class="hover:text-brand-600 transition">Admin</a>
+            <a href="{{ route('blood-banks.index') }}" class="hover:text-brand-600 transition">Verified Blood Banks</a>
+            @auth
+                <a href="{{ route('requests.index') }}" class="hover:text-brand-600 transition">Emergency Requests</a>
+                <a href="{{ route('donors.index') }}" class="hover:text-brand-600 transition">Find Donors</a>
+            @endauth
         </nav>
 
         <div class="flex items-center gap-2.5">
-            <a href="{{ route('login') }}" class="rounded-lg px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 transition">
-                Sign In
-            </a>
-            <a href="{{ route('register') }}" class="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-brand-600/25 hover:bg-brand-700 transition">
-                Become a Donor
-            </a>
+            @auth
+                <a href="{{ route(auth()->user()->dashboardRoute()) }}"
+                    class="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-brand-600/25 hover:bg-brand-700 transition">
+                    Open Dashboard
+                </a>
+                <form action="{{ route('logout') }}" method="POST">
+                    @csrf
+                    <button type="submit" class="rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 transition">
+                        Sign Out
+                    </button>
+                </form>
+            @else
+                <a href="{{ route('login') }}" class="rounded-lg px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 transition">
+                    Sign In
+                </a>
+                <a href="{{ route('register') }}" class="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-brand-600/25 hover:bg-brand-700 transition">
+                    Become a Donor
+                </a>
+            @endauth
         </div>
     </div>
 </header>
